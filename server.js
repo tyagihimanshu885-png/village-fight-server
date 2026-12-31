@@ -10,47 +10,45 @@ const TEST_HTML = `<!DOCTYPE html>
 body{font-family:sans-serif;background:#111;color:#fff;padding:16px;margin:0}
 h2{text-align:center}
 button{width:100%;padding:16px;margin:8px 0;font-size:18px;border:0;border-radius:10px;background:#2e9e4f;color:#fff}
-input{width:100%;padding:14px;margin:8px 0;font-size:20px;text-align:center;border-radius:10px;border:0;box-sizing:border-box}
-#code{font-size:42px;text-align:center;font-weight:bold;color:#ffd54a;min-height:52px}
+input{width:100%;padding:14px;margin:8px 0;font-size:22px;text-align:center;border-radius:10px;border:0;box-sizing:border-box;text-transform:uppercase}
+#code{font-size:38px;text-align:center;font-weight:bold;color:#ffd54a;min-height:48px}
 #log{background:#222;border-radius:10px;padding:12px;height:300px;overflow:auto;font-size:14px;white-space:pre-wrap}
 </style>
 </head>
 <body>
 <h2>Village Fight Connection Test</h2>
 <div id="code"></div>
-<button onclick="createRoom()">Room Banao</button>
-<input id="joinCode" type="number" placeholder="Room code dalo">
-<button onclick="joinRoom()">Room Join Karo</button>
+<input id="joinCode" type="text" value="HIMANSHU">
+<button onclick="joinRoom()">Room Me Enter Karo</button>
 <button onclick="sendPing()">Ping Test Karo</button>
 <div id="log"></div>
 <script>
 var ws=null,myId=null,pcs={},channels={},pending={};
 function log(t){var el=document.getElementById('log');el.textContent+=t+'\\n';el.scrollTop=el.scrollHeight;}
-function connect(done){
+function joinRoom(){
+  var code=document.getElementById('joinCode').value.trim().toUpperCase();
+  if(!code){alert('Pehle code dalo');return;}
   ws=new WebSocket('wss://'+location.host);
-  ws.onopen=function(){log('Server se jud gaya');done();};
+  ws.onopen=function(){
+    log('Server se jud gaya');
+    ws.send(JSON.stringify({type:'join',code:code}));
+  };
   ws.onmessage=function(e){handle(JSON.parse(e.data));};
   ws.onclose=function(){log('Server se connection band');};
 }
-function createRoom(){connect(function(){ws.send(JSON.stringify({type:'create'}));});}
-function joinRoom(){
-  var code=document.getElementById('joinCode').value.trim();
-  if(!code){alert('Pehle code dalo');return;}
-  connect(function(){ws.send(JSON.stringify({type:'join',code:code}));});
-}
 function handle(msg){
-  if(msg.type==='created'||msg.type==='joined'){
+  if(msg.type==='joined'){
     myId=msg.id;
     document.getElementById('code').textContent=msg.code;
-    log('Room code: '+msg.code);
-    log(msg.host?'Tum host ho, dost ke join ka wait karo':'Join ho gaya, judne ka wait karo');
+    log('Room: '+msg.code);
+    log(msg.host?'Tum pehle aaye ho, tum host ho. Dost ka wait karo':'Join ho gaya, judne ka wait karo');
   }
   if(msg.type==='error')log('Galti: '+msg.text);
   if(msg.type==='peer-joined'){log('Dost room me aaya, seedha jod raha hu');makePeer(msg.id,true);}
   if(msg.type==='peer-left')log('Dost room se gaya');
   if(msg.type==='signal')onSignal(msg.from,msg.data);
 }
-function signal(to,data){ws.send(JSON.stringify({type:'signal',to:to,data:data}));}
+function signal(to,data){ws.send(JSON.stringify({type:'signal',to:to,data:[STRIPPED]
 function makePeer(id,initiator){
   var pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
   pcs[id]=pc;pending[id]=[];
@@ -146,25 +144,19 @@ wss.on('connection', (ws) => {
     let msg;
     try { msg = JSON.parse(data); } catch (e) { return; }
 
-    if (msg.type === 'create') {
-      let code;
-      do { code = String(Math.floor(1000 + Math.random() * 9000)); }
-      while (rooms.has(code));
-      rooms.set(code, new Map());
-      ws.room = code;
-      rooms.get(code).set(ws.id, ws);
-      send(ws, { type: 'created', code: code, id: ws.id, host: true });
-    }
-
     if (msg.type === 'join') {
-      const room = rooms.get(msg.code);
-      if (!room) { send(ws, { type: 'error', text: 'Room nahi mila' }); return; }
+      const code = String(msg.code || '').trim().toUpperCase();
+      if (!code) { send(ws, { type: 'error', text: 'Code khali hai' }); return; }
+      if (!rooms.has(code)) rooms.set(code, new Map());
+      const room = rooms.get(code);
       if (room.size >= 4) { send(ws, { type: 'error', text: 'Room full hai' }); return; }
-      ws.room = msg.code;
+      const host = room.size === 0;
+      ws.room = code;
       const peers = [...room.keys()];
       room.set(ws.id, ws);
-      send(ws, { type: 'joined', code: msg.code, id: ws.id, host: false, peers: peers });
+      send(ws, { type: 'joined', code: code, id: ws.id, host: host, peers: peers });
       peers.forEach(pid => send(room.get(pid), { type: 'peer-joined', id: ws.id }));
+      console.log('Room', code, 'me', ws.id, 'aaya, host:', host);
     }
 
     if (msg.type === 'signal') {
