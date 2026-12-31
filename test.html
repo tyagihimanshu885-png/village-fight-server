@@ -22,6 +22,7 @@ input{width:100%;padding:14px;margin:8px 0;font-size:22px;text-align:center;bord
 <div id="log"></div>
 <script>
 var ws=null,myId=null,pcs={},channels={},pending={};
+var entered=false,reconnectTimer=null,keepAlive=null;
 function log(t){
   var el=document.getElementById('log');
   el.textContent+=t+'\n';
@@ -30,17 +31,37 @@ function log(t){
 window.onerror=function(m){log('Page galti: '+m);};
 log('Page taiyar hai, Enter dabao');
 function joinRoom(){
+  if(ws&&(ws.readyState===0||ws.readyState===1))return;
+  entered=true;
   var code=document.getElementById('joinCode').value.trim().toUpperCase();
   log('Judne ki koshish: '+code);
   ws=new WebSocket('wss://'+location.host);
   ws.onopen=function(){
     log('Server se jud gaya');
     ws.send(JSON.stringify({type:'join',code:code}));
+    clearInterval(keepAlive);
+    keepAlive=setInterval(function(){
+      if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'keepalive'}));
+    },10000);
   };
   ws.onmessage=function(e){handle(JSON.parse(e.data));};
-  ws.onclose=function(){log('Server se connection band');};
+  ws.onclose=function(){
+    clearInterval(keepAlive);
+    log('Server se connection band');
+    if(entered){
+      log('2 second me khud dobara judunga');
+      clearTimeout(reconnectTimer);
+      reconnectTimer=setTimeout(joinRoom,2000);
+    }
+  };
   ws.onerror=function(){log('Server se jud nahi paya');};
 }
+document.addEventListener('visibilitychange',function(){
+  if(!document.hidden&&entered&&(!ws||ws.readyState>1)){
+    log('Page wapas khula, dobara jud raha hu');
+    joinRoom();
+  }
+});
 function handle(msg){
   if(msg.type==='joined'){
     myId=msg.id;
@@ -54,9 +75,10 @@ function handle(msg){
   if(msg.type==='signal')onSignal(msg.from,msg.data);
 }
 function signal(to,data){
-  ws.send(JSON.stringify({type:'signal',to:to,data:data}));
+  ws.send(JSON.stringify({type:'signal',to:to,data:[STRIPPED]
 }
 function makePeer(id,initiator){
+  if(pcs[id]){try{pcs[id].close();}catch(e){}}
   var pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
   pcs[id]=pc;pending[id]=[];
   pc.onicecandidate=function(e){if(e.candidate)signal(id,{candidate:e.candidate});};
