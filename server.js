@@ -1,130 +1,18 @@
 const http = require('http');
+const fs = require('fs');
+const path = require('path');
 const WebSocket = require('ws');
-
-const TEST_HTML = `<!DOCTYPE html>
-<html>
-<head>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Village Fight Test</title>
-<style>
-body{font-family:sans-serif;background:#111;color:#fff;padding:16px;margin:0}
-h2{text-align:center}
-button{width:100%;padding:16px;margin:8px 0;font-size:18px;border:0;border-radius:10px;background:#2e9e4f;color:#fff}
-input{width:100%;padding:14px;margin:8px 0;font-size:22px;text-align:center;border-radius:10px;border:0;box-sizing:border-box;text-transform:uppercase}
-#code{font-size:38px;text-align:center;font-weight:bold;color:#ffd54a;min-height:48px}
-#log{background:#222;border-radius:10px;padding:12px;height:300px;overflow:auto;font-size:14px;white-space:pre-wrap}
-</style>
-</head>
-<body>
-<h2>Village Fight Connection Test</h2>
-<div id="code"></div>
-<input id="joinCode" type="text" value="HIMANSHU">
-<button onclick="joinRoom()">Room Me Enter Karo</button>
-<button onclick="sendPing()">Ping Test Karo</button>
-<div id="log"></div>
-<script>
-var ws=null,myId=null,pcs={},channels={},pending={};
-function log(t){var el=document.getElementById('log');el.textContent+=t+'\\n';el.scrollTop=el.scrollHeight;}
-function joinRoom(){
-  var code=document.getElementById('joinCode').value.trim().toUpperCase();
-  if(!code){alert('Pehle code dalo');return;}
-  ws=new WebSocket('wss://'+location.host);
-  ws.onopen=function(){
-    log('Server se jud gaya');
-    ws.send(JSON.stringify({type:'join',code:code}));
-  };
-  ws.onmessage=function(e){handle(JSON.parse(e.data));};
-  ws.onclose=function(){log('Server se connection band');};
-}
-function handle(msg){
-  if(msg.type==='joined'){
-    myId=msg.id;
-    document.getElementById('code').textContent=msg.code;
-    log('Room: '+msg.code);
-    log(msg.host?'Tum pehle aaye ho, tum host ho. Dost ka wait karo':'Join ho gaya, judne ka wait karo');
-  }
-  if(msg.type==='error')log('Galti: '+msg.text);
-  if(msg.type==='peer-joined'){log('Dost room me aaya, seedha jod raha hu');makePeer(msg.id,true);}
-  if(msg.type==='peer-left')log('Dost room se gaya');
-  if(msg.type==='signal')onSignal(msg.from,msg.data);
-}
-function signal(to,data){ws.send(JSON.stringify({type:'signal',to:to,data:[STRIPPED]
-function makePeer(id,initiator){
-  var pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
-  pcs[id]=pc;pending[id]=[];
-  pc.onicecandidate=function(e){if(e.candidate)signal(id,{candidate:e.candidate});};
-  pc.onconnectionstatechange=function(){
-    log('Connection: '+pc.connectionState);
-    if(pc.connectionState==='connected')showStats(pc);
-  };
-  if(initiator){
-    setupChannel(id,pc.createDataChannel('game'));
-    pc.createOffer().then(function(o){return pc.setLocalDescription(o);})
-      .then(function(){signal(id,{sdp:pc.localDescription});});
-  }else{
-    pc.ondatachannel=function(e){setupChannel(id,e.channel);};
-  }
-  return pc;
-}
-function setupChannel(id,ch){
-  channels[id]=ch;
-  ch.onopen=function(){log('✅ Phone se phone seedha jud gaya');setTimeout(sendPing,500);};
-  ch.onmessage=function(e){
-    var m=JSON.parse(e.data);
-    if(m.t==='ping')ch.send(JSON.stringify({t:'pong',time:m.time}));
-    if(m.t==='pong')log('Ping: '+(Date.now()-m.time)+' ms');
-  };
-}
-function onSignal(from,data){
-  var pc=pcs[from]||makePeer(from,false);
-  if(data.sdp){
-    pc.setRemoteDescription(data.sdp).then(function(){
-      pending[from].forEach(function(c){pc.addIceCandidate(c);});
-      pending[from]=[];
-      if(data.sdp.type==='offer'){
-        return pc.createAnswer().then(function(a){return pc.setLocalDescription(a);})
-          .then(function(){signal(from,{sdp:pc.localDescription});});
-      }
-    }).catch(function(err){log('Galti: '+err.message);});
-  }
-  if(data.candidate){
-    if(pc.remoteDescription)pc.addIceCandidate(data.candidate);
-    else pending[from].push(data.candidate);
-  }
-}
-function sendPing(){
-  var sent=false;
-  for(var id in channels){
-    if(channels[id].readyState==='open'){
-      channels[id].send(JSON.stringify({t:'ping',time:Date.now()}));sent=true;
-    }
-  }
-  if(!sent)log('Abhi koi phone juda nahi hai');
-}
-function showStats(pc){
-  pc.getStats().then(function(stats){
-    var pair=null;
-    stats.forEach(function(r){
-      if(r.type==='candidate-pair'&&(r.state==='succeeded'||r.nominated))pair=r;
-    });
-    if(pair){
-      var local=stats.get(pair.localCandidateId);
-      var remote=stats.get(pair.remoteCandidateId);
-      if(local&&remote)log('Raasta: '+local.candidateType+' se '+remote.candidateType);
-    }
-  });
-}
-</script>
-</body>
-</html>`;
 
 const server = http.createServer((req, res) => {
   if (req.url === '/test') {
-    res.writeHead(200, { 'Content-Type': 'text/html' });
-    res.end(TEST_HTML);
+    fs.readFile(path.join(__dirname, 'test.html'), (err, data) => {
+      if (err) { res.writeHead(500); res.end('test.html nahi mili'); return; }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(data);
+    });
     return;
   }
-  res.writeHead(200, { 'Content-Type': 'text/plain' });
+  res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
   res.end('Village Fight server chal raha hai');
 });
 
@@ -156,7 +44,6 @@ wss.on('connection', (ws) => {
       room.set(ws.id, ws);
       send(ws, { type: 'joined', code: code, id: ws.id, host: host, peers: peers });
       peers.forEach(pid => send(room.get(pid), { type: 'peer-joined', id: ws.id }));
-      console.log('Room', code, 'me', ws.id, 'aaya, host:', host);
     }
 
     if (msg.type === 'signal') {
