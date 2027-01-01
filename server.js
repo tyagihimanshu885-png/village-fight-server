@@ -12,7 +12,7 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
-  if (req.url.startsWith)'/multi.js')) {
+  if (req.url.startsWith('/multi.js')) {
     fs.readFile(path.join(__dirname, 'multi.js'), (err, data) => {
       if (err) { res.writeHead(500); res.end('multi.js nahi mili'); return; }
       res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
