@@ -1,12 +1,17 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const WebSocket = require('ws');
+const { WebSocketServer } = require('ws');
 
 const server = http.createServer((req, res) => {
   if (req.url === '/test') {
     fs.readFile(path.join(__dirname, 'test.html'), (err, data) => {
       if (err) { res.writeHead(500); res.end('test.html nahi mili'); return; }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(data);
+    });
+    return;
+  }
   if (req.url === '/multi.js') {
     fs.readFile(path.join(__dirname, 'multi.js'), (err, data) => {
       if (err) { res.writeHead(500); res.end('multi.js nahi mili'); return; }
@@ -15,72 +20,72 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(data);
-    });
-    return;
-  }
   res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-  res.end('Village Fight server chal raha hai');
+  res.end('Village Fight Server chal raha hai ✅');
 });
 
-const wss = new WebSocket.Server({ server });
+const wss = new WebSocketServer({ server });
 const rooms = new Map();
-let nextId = 1;
 
-function send(ws, obj) {
-  if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+function makeCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
+  return rooms.has(code) ? makeCode() : code;
 }
 
-setInterval(() => {
-  wss.clients.forEach((ws) => {
-    if (ws.isAlive === false) { ws.terminate(); return; }
-    ws.isAlive = false;
-    ws.ping();
-  });
-}, 5000);
-
 wss.on('connection', (ws) => {
-  ws.id = nextId++;
-  ws.room = null;
-  ws.isAlive = true;
-  ws.on('pong', () => { ws.isAlive = true; });
+  const id = Math.random().toString(36).slice(2, 8);
+  let roomCode = null;
 
-  ws.on('message', (data) => {
+  ws.on('message', (raw) => {
     let msg;
-    try { msg = JSON.parse(data); } catch (e) { return; }
+    try { msg = JSON.parse(raw); } catch (e) { return; }
 
     if (msg.type === 'join') {
-      const code = String(msg.code || '').trim().toUpperCase();
-      if (!code) { send(ws, { type: 'error', text: 'Code khali hai' }); return; }
-      if (!rooms.has(code)) rooms.set(code, new Map());
+      const code = msg.code ? String(msg.code).toUpperCase() : makeCode();
+      if (!rooms.has(code)) rooms.set(code, []);
       const room = rooms.get(code);
-      if (room.size >= 4) { send(ws, { type: 'error', text: 'Room full hai' }); return; }
-      const host = room.size === 0;
-      ws.room = code;
-      const peers = [...room.keys()];
-      room.set(ws.id, ws);
-      send(ws, { type: 'joined', code: code, id: ws.id, host: host, peers: peers });
-      peers.forEach(pid => send(room.get(pid), { type: 'peer-joined', id: ws.id }));
+      if (room.length >= 4) {
+        ws.send(JSON.stringify({ type: 'full' }));
+        return;
+      }
+      roomCode = code;
+      room.push(ws);
+      ws.id = id;
+      ws.send(JSON.stringify({
+        type: 'joined',
+        code: code,
+        id: id,
+        host: room[0] === ws,
+        peers: room.filter(p => p !== ws).map(p => p.id)
+      }));
+      room.forEach(peer => {
+        if (peer !== ws) peer.send(JSON.stringify({ type: 'peer-joined', id: id }));
+      });
     }
 
     if (msg.type === 'signal') {
-      const room = rooms.get(ws.room);
-      if (!room) return;
-      const target = room.get(msg.to);
-      if (target) send(target, { type: 'signal', from: ws.id, data: msg.data });
+      if (!roomCode || !rooms.has(roomCode)) return;
+      const room = rooms.get(roomCode);
+      const target = room.find(p => p.id === msg.to);
+      if (target) {
+        target.send(JSON.stringify({ type: 'signal', from: id, data: msg.data }));
+      }
     }
   });
 
   ws.on('close', () => {
-    if (!ws.room) return;
-    const room = rooms.get(ws.room);
-    if (!room) return;
-    room.delete(ws.id);
-    room.forEach(peer => send(peer, { type: 'peer-left', id: ws.id }));
-    if (room.size === 0) rooms.delete(ws.room);
+    if (roomCode && rooms.has(roomCode)) {
+      const room = rooms.get(roomCode).filter(p => p !== ws);
+      if (room.length) rooms.set(roomCode, room);
+      else rooms.delete(roomCode);
+      room.forEach(peer => {
+        peer.send(JSON.stringify({ type: 'peer-left', id: id }));
+      });
+    }
   });
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log('Server chalu, port', PORT));
+server.listen(PORT, () => console.log('Server chal raha hai, port ' + PORT));
