@@ -1,4 +1,4 @@
-alert('multi load ho gaya');(function() {
+(function() {
 let myName = '';
 let ws = null;
 let myId = null;
@@ -10,6 +10,7 @@ let started = false;
 let remote = {};
 let lastSend = 0;
 let botHpSeen = {};
+let seatOrder = [0, 2, 1, 3];
 
 function enterRoom() {
   goFull();
@@ -100,7 +101,7 @@ function handleSignal(from, d) {
 }
 
 function seatHtml(i) {
-  let s = seats[i];
+  let s = seats[seatOrder.indexOf(i)];
   let col = i < 2 ? '#1d4e89' : '#8e2f26';
   if (!s) return '<div style="width:110px"><div style="height:110px;border-radius:14px;background:#243a55;display:flex;align-items:center;justify-content:center;font-size:52px;opacity:.55">🧍</div><div style="margin-top:6px;font-weight:bold;opacity:.6">Khali</div></div>';
   return '<div style="width:110px"><div style="height:110px;border-radius:14px;background:' + col + ';display:flex;align-items:center;justify-content:center;font-size:52px">🧍</div><div style="margin-top:6px;font-weight:bold">' + s.name + (i === 0 ? ' 👑' : '') + '</div></div>';
@@ -168,8 +169,8 @@ function beginMatch() {
 }
 
 function setupMatch() {
-  let mySeat = seats.findIndex(function(s) { return s.id === myId; });
-  if (mySeat < 0) mySeat = 0;
+  let joinIdx = seats.findIndex(function(s) { return s.id === myId; });
+  let mySeat = joinIdx < 0 ? 0 : seatOrder[joinIdx];
   let sp = spawnPos[mySeat];
   VF.player.position.set(sp.x, 0, sp.z);
   VF.setYaw(sp.yaw);
@@ -178,7 +179,7 @@ function setupMatch() {
   VF.bots.forEach(function(b, i) {
     let s = others[i];
     if (!s) { b.group.visible = false; b.state = 'finished'; return; }
-    let seatIdx = seats.findIndex(function(x) { return x.id === s.id; });
+    let seatIdx = seatOrder[seats.findIndex(function(x) { return x.id === s.id; })];
     let p = spawnPos[seatIdx];
     b.group.visible = true;
     b.name = s.name;
