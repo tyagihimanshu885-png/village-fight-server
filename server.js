@@ -7,6 +7,14 @@ const server = http.createServer((req, res) => {
   if (req.url === '/test') {
     fs.readFile(path.join(__dirname, 'test.html'), (err, data) => {
       if (err) { res.writeHead(500); res.end('test.html nahi mili'); return; }
+  if (req.url === '/multi.js') {
+    fs.readFile(path.join(__dirname, 'multi.js'), (err, data) => {
+      if (err) { res.writeHead(500); res.end('multi.js nahi mili'); return; }
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+      res.end(data);
+    });
+    return;
+  }
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(data);
     });
