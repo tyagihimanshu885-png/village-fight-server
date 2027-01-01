@@ -1,8 +1,8 @@
+(function() {
 let myName = '';
 let ws = null;
 let myId = null;
 let isHost = false;
-let roomCode = '';
 let peers = [];
 let peerNames = {};
 let seats = [];
@@ -42,7 +42,7 @@ function joinRoom() {
     let m = JSON.parse(ev.data);
     if (m.type === 'full') { msg.innerText = '❌ Room full hai, 4 player ho gaye'; return; }
     if (m.type === 'joined') {
-      myId = m.id; isHost = m.host; roomCode = m.code; peers = m.peers || [];
+      myId = m.id; isHost = m.host; peers = m.peers || [];
       peerNames[myId] = myName;
       if (isHost) seats = [{ id: myId, name: myName }];
       peers.forEach(function(p) { sendTo(p, { kind: 'hello', name: myName }); });
@@ -187,7 +187,6 @@ function setupMatch() {
     b.hp = 100; b.state = 'alive';
     b.group.position.set(p.x, 0, p.z);
     b.group.rotation.set(0, p.yaw, 0);
-    b.sx = p.x; b.sz = p.z; b.syaw = p.yaw;
     chestLetter(b.group, s.name);
     botHpSeen[s.id] = 100;
   });
@@ -230,3 +229,6 @@ window.VFtick = function(dt) {
     }
   });
 };
+
+window.enterRoom = enterRoom;
+})();
