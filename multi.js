@@ -9,8 +9,11 @@ let seats = [];
 let started = false;
 let remote = {};
 let lastSend = 0;
-let botHpSeen = {};
 let seatOrder = [0, 2, 1, 3];
+let mySeat = 0;
+let lastScore = '0-0';
+let lastPos = null;
+let mateWasKnocked = false;
 
 function enterRoom() {
   goFull();
@@ -79,6 +82,11 @@ function broadcastSeats() {
   showSeats();
 }
 
+function botOf(id) {
+  if (!window.VF) return null;
+  return VF.bots.find(function(b) { return b.peerId === id; }) || null;
+}
+
 function handleSignal(from, d) {
   if (!d) return;
   if (d.kind === 'hello') {
@@ -95,8 +103,30 @@ function handleSignal(from, d) {
   if (d.kind === 'hit' && window.VF) {
     VF.setHP(d.hp);
     VF.setState(d.state);
-    if (d.state === 'knocked') VF.body.rotation.x = -Math.PI / 2;
+    if (d.state === 'knocked') { VF.body.rotation.x = -Math.PI / 2; VF.player.position.y = .35; }
     if (d.state === 'alive') VF.body.rotation.x = 0;
+    if (d.state === 'finished') VF.body.rotation.x = -Math.PI / 2;
+  }
+  if (d.kind === 'shot' && window.VF) {
+    let b = botOf(from);
+    if (b) {
+      let p = b.group.position;
+      let r = remote[from] || {};
+      VF.showTracer(
+        p.x + Math.sin(b.group.rotation.y) * .8,
+        1.65 + (r.jumpY || 0) - (r.crouch || 0) * .4,
+        p.z + Math.cos(b.group.rotation.y) * .8,
+        d.x, d.y, d.z);
+      let dist = Math.hypot(VF.player.position.x - p.x, VF.player.position.z - p.z);
+      if (dist < 45) VF.gunSound();
+    }
+  }
+  if (d.kind === 'nade' && window.VF) {
+    VF.spawnNade(d.from, d.vel);
+  }
+  if (d.kind === 'score' && window.VF) {
+    if (mySeat < 2) VF.setScore(d.blue, d.red);
+    else VF.setScore(d.red, d.blue);
   }
 }
 
@@ -155,6 +185,11 @@ let spawnPos = [
   { x: 42.5, z: -28, yaw: -0.46 }
 ];
 
+function seatOf(id) {
+  let i = seats.findIndex(function(s) { return s.id === id; });
+  return i < 0 ? -1 : seatOrder[i];
+}
+
 function beginMatch() {
   if (started) return;
   started = true;
@@ -169,46 +204,117 @@ function beginMatch() {
 }
 
 function setupMatch() {
-  let joinIdx = seats.findIndex(function(s) { return s.id === myId; });
-  let mySeat = joinIdx < 0 ? 0 : seatOrder[joinIdx];
+  mySeat = seatOf(myId);
+  if (mySeat < 0) mySeat = 0;
   let sp = spawnPos[mySeat];
   VF.player.position.set(sp.x, 0, sp.z);
   VF.setYaw(sp.yaw);
   chestLetter(VF.body, myName);
-  let others = seats.filter(function(s) { return s.id !== myId; });
+
+  let mateSeat = mySeat < 2 ? 1 - mySeat : 5 - mySeat;
+  let enemySeats = mySeat < 2 ? [2, 3] : [0, 1];
+  let order = [mateSeat].concat(enemySeats);
+
   VF.bots.forEach(function(b, i) {
-    let s = others[i];
-    if (!s) { b.group.visible = false; b.state = 'finished'; return; }
-    let seatIdx = seatOrder[seats.findIndex(function(x) { return x.id === s.id; })];
-    let p = spawnPos[seatIdx];
+    let seat = order[i];
+    let s = seats.find(function(x) { return seatOf(x.id) === seat; });
+    b.team = i === 0 ? 'blue' : 'red';
+    let p = spawnPos[seat];
+    b.sx = p.x; b.sz = p.z; b.syaw = p.yaw;
+    b.lastHp = 100; b.lastState = 'alive';
+    if (!s) {
+      b.peerId = null;
+      b.group.visible = false;
+      b.state = 'finished';
+      b.hp = 100;
+      b.group.position.set(p.x, 0, p.z);
+      return;
+    }
     b.group.visible = true;
     b.name = s.name;
     b.peerId = s.id;
-    b.team = (seatIdx < 2) === (mySeat < 2) ? 'blue' : 'red';
     b.hp = 100; b.state = 'alive';
     b.group.position.set(p.x, 0, p.z);
     b.group.rotation.set(0, p.yaw, 0);
     chestLetter(b.group, s.name);
-    botHpSeen[s.id] = 100;
   });
+
+  window.VFshot = function(x, y, z) {
+    sendAll({ kind: 'shot', x: x, y: y, z: z });
+  };
+  window.VFthrow = function(from, vel) {
+    sendAll({
+      kind: 'nade',
+      from: { x: from.x, y: from.y, z: from.z },
+      vel: { x: vel.x, y: vel.y, z: vel.z }
+    });
+  };
 }
 
 window.VFtick = function(dt) {
   if (!started || !window.VF) return;
   let now = performance.now();
+
+  let pp = VF.player.position;
+  if (lastPos && Math.hypot(pp.x - lastPos.x, pp.z - lastPos.z) > 20) {
+    let sp = spawnPos[mySeat];
+    if (Math.hypot(pp.x - sp.x, pp.z - sp.z) > 5) {
+      pp.set(sp.x, 0, sp.z);
+      VF.setYaw(sp.yaw);
+    }
+  }
+  lastPos = { x: pp.x, z: pp.z };
+
   if (now - lastSend > 90) {
     lastSend = now;
+    let pose = VF.getPose();
     sendAll({
       kind: 'pos',
-      x: VF.player.position.x,
-      z: VF.player.position.z,
+      x: pp.x, z: pp.z,
       yaw: VF.getYaw(),
       hp: VF.getHP(),
-      state: VF.getState()
+      state: VF.getState(),
+      pitch: pose.pitch,
+      jumpY: pose.jumpY,
+      crouch: pose.crouchAmt,
+      peek: pose.peekAmt,
+      scoped: pose.scoped
     });
   }
+
+  if (isHost) {
+    let sc = VF.getScore();
+    let key = sc[0] + '-' + sc[1];
+    if (key !== lastScore) {
+      lastScore = key;
+      sendAll({ kind: 'score', blue: sc[0], red: sc[1] });
+    }
+  }
+
+  let mate = VF.bots[0];
+  if (mate && mate.peerId) {
+    if (mate.state === 'knocked') mateWasKnocked = true;
+    if (mateWasKnocked && mate.state === 'alive') {
+      mateWasKnocked = false;
+      sendTo(mate.peerId, { kind: 'hit', hp: mate.hp, state: 'alive' });
+    }
+  }
+
   VF.bots.forEach(function(b) {
-    if (!b.peerId) return;
+    if (!b.peerId) {
+      b.state = 'finished';
+      b.group.visible = false;
+      return;
+    }
+    if (b.lastHp === undefined) { b.lastHp = b.hp; b.lastState = b.state; }
+    if (b.lastHp - b.hp >= 10 ||
+        (b.state !== 'alive' && b.lastState === 'alive') ||
+        (b.state === 'finished' && b.lastState === 'knocked' && b.lastHp - b.hp >= 10)) {
+      sendTo(b.peerId, { kind: 'hit', hp: b.hp, state: b.state });
+    }
+    b.lastHp = b.hp;
+    b.lastState = b.state;
+
     let r = remote[b.peerId];
     if (r) {
       let dx = r.x - b.group.position.x;
@@ -216,17 +322,31 @@ window.VFtick = function(dt) {
       b.group.position.x += dx * Math.min(1, dt * 10);
       b.group.position.z += dz * Math.min(1, dt * 10);
       b.group.rotation.y = r.yaw;
-      if (Math.hypot(dx, dz) > .08) {
+      b.hp = r.hp;
+      b.lastHp = r.hp;
+      if (r.state !== b.state) {
+        b.state = r.state;
+        b.lastState = r.state;
+        if (r.state === 'knocked' || r.state === 'finished') {
+          b.group.rotation.x = -Math.PI / 2;
+          b.group.position.y = .35;
+        }
+        if (r.state === 'alive') {
+          b.group.rotation.x = 0;
+          b.group.position.y = 0;
+        }
+      }
+      if (b.state === 'alive') {
+        b.group.position.y = r.jumpY || 0;
+        b.group.scale.set(.88, .88 - (r.crouch || 0) * .28, .88);
+        b.group.rotation.z = (r.peek || 0) * .22;
+        if (b.parts.gun) b.parts.gun.rotation.x = -(r.pitch || 0) * .5;
+      }
+      if (Math.hypot(dx, dz) > .08 && b.state === 'alive') {
         b.phase += dt * 10;
         b.parts.legL.rotation.x = -Math.sin(b.phase) * .75;
         b.parts.legR.rotation.x = Math.sin(b.phase) * .75;
       }
-      if (r.state === 'knocked') { b.state = 'knocked'; b.group.rotation.x = -Math.PI / 2; }
-      if (r.state === 'alive' && b.state !== 'alive') { b.state = 'alive'; b.group.rotation.x = 0; b.group.position.y = 0; }
-    }
-    if (botHpSeen[b.peerId] !== undefined && b.hp !== botHpSeen[b.peerId]) {
-      botHpSeen[b.peerId] = b.hp;
-      sendTo(b.peerId, { kind: 'hit', hp: b.hp, state: b.state });
     }
   });
 };
