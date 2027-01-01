@@ -1,4 +1,4 @@
-(function() {
+alert('multi load ho gaya');(function() {
 let myName = '';
 let ws = null;
 let myId = null;
