@@ -107,6 +107,7 @@ function handleSignal(from, d) {
     if (d.state === 'knocked') { VF.body.rotation.x = -Math.PI / 2; VF.player.position.y = .35; }
     if (d.state === 'alive') VF.body.rotation.x = 0;
     if (d.state === 'finished') VF.body.rotation.x = -Math.PI / 2;
+    if (VF.checkRound) VF.checkRound();
   }
   if (d.kind === 'shot' && window.VF) {
     let b = botOf(from);
@@ -126,8 +127,12 @@ function handleSignal(from, d) {
     VF.spawnNade(d.from, d.vel);
   }
   if (d.kind === 'score' && window.VF) {
+    let purana = VF.getScore();
     if (mySeat < 2) VF.setScore(d.blue, d.red);
     else VF.setScore(d.red, d.blue);
+    let naya = VF.getScore();
+    if (purana[0] !== naya[0] || purana[1] !== naya[1])
+      setTimeout(function() { VF.resetRound(); }, 3000);
   }
 }
 
@@ -226,7 +231,7 @@ function setupMatch() {
     if (!s) {
       b.peerId = null;
       b.group.visible = false;
-      b.state = 'finished';
+      b.state = 'empty';
       b.hp = 100;
       b.group.position.set(p.x, 0, p.z);
       return;
@@ -304,7 +309,7 @@ window.VFtick = function(dt) {
 
   VF.bots.forEach(function(b) {
     if (!b.peerId) {
-      b.state = 'finished';
+      b.state = 'empty';
       b.group.visible = false;
       return;
     }
