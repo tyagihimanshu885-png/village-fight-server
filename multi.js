@@ -12,6 +12,7 @@ let lastSend = 0;
 let seatOrder = [0, 2, 1, 3];
 let mySeat = 0;
 let lastScore = '0-0';
+let lastScoreSend = 0;
 let lastPos = null;
 let mateWasKnocked = false;
 
@@ -221,7 +222,7 @@ function setupMatch() {
     b.team = i === 0 ? 'blue' : 'red';
     let p = spawnPos[seat];
     b.sx = p.x; b.sz = p.z; b.syaw = p.yaw;
-    b.lastHp = 100; b.lastState = 'alive';
+    b.lastHp = 100; b.sentHp = 100; b.lastState = 'alive';
     if (!s) {
       b.peerId = null;
       b.group.visible = false;
@@ -285,8 +286,9 @@ window.VFtick = function(dt) {
   if (isHost) {
     let sc = VF.getScore();
     let key = sc[0] + '-' + sc[1];
-    if (key !== lastScore) {
+    if (key !== lastScore || now - lastScoreSend > 1000) {
       lastScore = key;
+      lastScoreSend = now;
       sendAll({ kind: 'score', blue: sc[0], red: sc[1] });
     }
   }
@@ -307,10 +309,10 @@ window.VFtick = function(dt) {
       return;
     }
     if (b.lastHp === undefined) { b.lastHp = b.hp; b.lastState = b.state; }
-    if (b.lastHp - b.hp >= 10 ||
-        (b.state !== 'alive' && b.lastState === 'alive') ||
-        (b.state === 'finished' && b.lastState === 'knocked' && b.lastHp - b.hp >= 10)) {
+    if (b.sentHp === undefined) b.sentHp = b.hp;
+    if (b.hp < b.sentHp || (b.state !== b.lastState && b.state !== 'alive')) {
       sendTo(b.peerId, { kind: 'hit', hp: b.hp, state: b.state });
+      b.sentHp = b.hp;
     }
     b.lastHp = b.hp;
     b.lastState = b.state;
@@ -322,8 +324,7 @@ window.VFtick = function(dt) {
       b.group.position.x += dx * Math.min(1, dt * 10);
       b.group.position.z += dz * Math.min(1, dt * 10);
       b.group.rotation.y = r.yaw;
-      b.hp = r.hp;
-      b.lastHp = r.hp;
+      if (r.hp < b.hp) { b.hp = r.hp; b.sentHp = r.hp; }
       if (r.state !== b.state) {
         b.state = r.state;
         b.lastState = r.state;
@@ -334,6 +335,7 @@ window.VFtick = function(dt) {
         if (r.state === 'alive') {
           b.group.rotation.x = 0;
           b.group.position.y = 0;
+          b.hp = r.hp; b.sentHp = r.hp;
         }
       }
       if (b.state === 'alive') {
